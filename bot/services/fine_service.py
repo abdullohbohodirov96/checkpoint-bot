@@ -15,6 +15,11 @@ TASHKENT = timezone(timedelta(hours=5))
 
 LAUNCH_KEY = "fines_launch_date"
 
+# Bot Render limiti tugagani uchun 19.12.2026 dan o'chiq turgan: ishchilar checkpoint qila olmagan.
+# Shu kunlarga tegib o'tgan davrlarga jarima yozilmaydi. Tugash kuni — bot qayta yongan birinchi kun.
+OUTAGE_START = date(2026, 12, 19)
+OUTAGE_END_KEY = "fines_outage_end"
+
 
 def now_local() -> datetime:
     return datetime.now(TASHKENT)
@@ -71,6 +76,11 @@ def current_period(start: date, launch: date, today: date, days: int) -> Optiona
     return ps, ps + timedelta(days=days)
 
 
+def in_outage(ps: date, pe: date, outage: Tuple[date, date]) -> bool:
+    """[ps, pe) davri bot o'chiq turgan kunlarga (ikkala chet ham kiradi) tegib o'tadimi."""
+    return ps <= outage[1] and pe > outage[0]
+
+
 class FineService:
     def __init__(self):
         self.sb = get_supabase()
@@ -124,6 +134,14 @@ class FineService:
 
     def launch_date(self) -> Optional[date]:
         return parse_date(self.get_setting(LAUNCH_KEY))
+
+    def outage(self, today: date) -> Tuple[date, date]:
+        """Bot o'chiq turgan oraliq. Birinchi chaqirilganda tugash kuni sifatida bugun yoziladi."""
+        end = parse_date(self.get_setting(OUTAGE_END_KEY))
+        if not end:
+            end = today
+            self.set_setting(OUTAGE_END_KEY, end.isoformat())
+        return OUTAGE_START, end
 
     # ── Foydalanuvchilar ──
 

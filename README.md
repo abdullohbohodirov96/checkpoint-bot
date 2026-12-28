@@ -175,6 +175,18 @@ Default threshold: **500 metr**
 - `user_latitude`, `user_longitude`, `distance_meters`
 - `status` (accepted/rejected), `created_at`
 
+## ▲ Vercel
+
+Vercel'da doim ishlaydigan jarayon yo'q: Telegram har bir xabarni `api/telegram.py` ga yuboradi (kod: `bot/serverless.py`).
+
+- **Env:** `BOT_TOKEN`, `SUPABASE_URL`, `SUPABASE_KEY`, `ADMIN_IDS`, `CHANNEL_ID`. O'zgartirilsa, qayta deploy kerak.
+- **Webhook** o'zi o'rnatiladi: asosiy manzilga (`/`) birinchi ping kelganda va keyin har 25–30 daqiqada.
+- **Uxlab qolmasligi uchun** UptimeRobot asosiy manzilni har 5 daqiqada tekshirib tursin. Shu ping jarima muddatlarini ham tekshiradi; zaxira sifatida `vercel.json` da soatlik jadval bor.
+- **Holatlar** ("obyekt tanlandi", "rasm kutilyapti") Supabase'dagi `bot_settings` jadvalida `fsm:` bilan boshlanadigan qatorlarda turadi.
+- Shu token bilan boshqa joyda (Render, Docker) botni **bir vaqtda yoqmang**: ular webhook'ni bir-biridan tortib oladi.
+
+Test: `python -m tests.test_vercel`
+
 ## 🚀 Deploy (Railway / Render)
 
 1. GitHub ga push qiling

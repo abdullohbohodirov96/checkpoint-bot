@@ -38,6 +38,7 @@ class Query:
     def insert(self, payload): self.op, self.payload = "insert", payload; return self
     def update(self, payload): self.op, self.payload = "update", payload; return self
     def upsert(self, payload): self.op, self.payload = "upsert", payload; return self
+    def delete(self): self.op = "delete"; return self
     def eq(self, c, v): self.filters.append(lambda r: r.get(c) == v); return self
     def gte(self, c, v): self.filters.append(lambda r: r.get(c) is not None and r[c] >= v); return self
     def lte(self, c, v): self.filters.append(lambda r: r.get(c) is not None and r[c] <= v); return self
@@ -66,6 +67,9 @@ class Query:
             self.rows.append(dict(self.payload))
             return Result([self.payload])
         matched = [r for r in self.rows if all(f(r) for f in self.filters)]
+        if self.op == "delete":
+            self.rows[:] = [r for r in self.rows if r not in matched]
+            return Result(matched)
         if self.op == "update":
             for r in matched:
                 r.update(self.payload)
@@ -237,6 +241,37 @@ async def scenario():
     print("OK: barcha testlar o'tdi")
 
 
+async def outage():
+    """Bot 19–28 dekabr o'chiq edi: shu kunlarga tegib o'tgan davrlarga jarima yozilmaydi, keyingisiga yoziladi."""
+    sb = FakeSupabase()
+    db._supabase = sb
+    bot = FakeBot()
+    for t in ("fines", "bot_users", "checkpoints"):
+        sb.store.setdefault(t, [])
+    sb.table("bot_settings").upsert({"key": fs.LAUNCH_KEY, "value": "2026-11-20"}).execute()
+    for name in ("A", "B"):
+        sb.table("objects").insert({"name": name, "start_date": "2026-09-01", "start_asked_at": None,
+                                    "fine_checked_until": "2026-12-11", "fine_warned_period": None}).execute()
+    cp(sb, 501, "@ali", "A", at(date(2026, 12, 12)))
+    cp(sb, 502, "@vali", "B", at(date(2026, 12, 8)))  # 11–17-dekabr davri: bot ishlab turgan, borilmagan
+
+    await fs.tick(bot, at(date(2026, 12, 28), 12))
+    fines = sb.store["fines"]
+    assert [(f["object_name"], f["period_start"]) for f in fines] == [("B", "2026-12-11")], fines
+    assert fs.FineService().outage(date(2027, 1, 5)) == (date(2026, 12, 19), date(2026, 12, 28))
+    bot.sent.clear()
+    await fs.tick(bot, at(date(2026, 12, 31)))
+    assert not [t for _, t, _ in bot.sent if "Eslatma" in t]
+    await fs.tick(bot, at(date(2027, 1, 1)))
+    assert len(fines) == 1, fines
+    # 1–7-yanvar: bot ishlab turibdi, A ga borilmadi — odatdagidek jarima
+    cp(sb, 502, "@vali", "B", at(date(2027, 1, 3)))
+    await fs.tick(bot, at(date(2027, 1, 8)))
+    assert [(f["object_name"], f["period_start"]) for f in fines[1:]] == [("A", "2027-01-01")], fines
+    print("OK: bot o'chiq turgan kunlar uchun jarima yozilmadi")
+
+
 if __name__ == "__main__":
     test_periods()
     asyncio.run(scenario())
+    asyncio.run(outage())

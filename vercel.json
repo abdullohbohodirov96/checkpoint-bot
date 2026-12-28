@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "public",
+  "regions": [
+    "fra1"
+  ],
+  "functions": {
+    "api/telegram.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{tests/**,migrations/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/api/telegram"
+    }
+  ],
+  "schedules": {
+    "tekshiruv": {
+      "schedule": "0 9-20 * * *",
+      "timezone": "Asia/Tashkent",
+      "path": "/api/telegram",
+      "requestMethod": "GET"
+    }
+  }
+}

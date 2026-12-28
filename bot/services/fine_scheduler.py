@@ -8,7 +8,7 @@ import calendar
 import html
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from aiogram import Bot
 
@@ -19,6 +19,7 @@ from bot.services.fine_service import (
     FineService,
     current_period,
     due_periods,
+    in_outage,
     now_local,
     parse_date,
 )
@@ -262,7 +263,9 @@ async def notify_fine(bot: Bot, svc: FineService, fine: Dict[str, Any], today: d
     )
 
 
-async def process_fines(bot: Bot, svc: FineService, launch: date, today: date) -> int:
+async def process_fines(
+    bot: Bot, svc: FineService, launch: date, today: date, outage: Tuple[date, date]
+) -> int:
     created = 0
     days_by_obj, anchors = await db(svc.object_settings)
     for obj in await db(svc.objects):
@@ -278,7 +281,11 @@ async def process_fines(bot: Bot, svc: FineService, launch: date, today: date) -
                 days_by_obj.get(obj["id"]) or settings.FINE_PERIOD_DAYS,
             )
             for ps, pe in periods:
-                if not await db(svc.has_checkpoint, obj["name"], ps, pe) and not await db(svc.fine_exists, obj["id"], ps):
+                if (
+                    not in_outage(ps, pe, outage)
+                    and not await db(svc.has_checkpoint, obj["name"], ps, pe)
+                    and not await db(svc.fine_exists, obj["id"], ps)
+                ):
                     fine = await db(svc.create_fine, obj, ps, pe, await db(svc.last_worker, obj["name"]), settings.FINE_AMOUNT)
                     await db(svc.set_checked_until, obj["id"], pe)
                     created += 1
@@ -295,7 +302,9 @@ async def process_fines(bot: Bot, svc: FineService, launch: date, today: date) -
 # ESLATMA
 # ──────────────────────────────────────────
 
-async def send_warnings(bot: Bot, svc: FineService, launch: date, today: date) -> None:
+async def send_warnings(
+    bot: Bot, svc: FineService, launch: date, today: date, outage: Tuple[date, date]
+) -> None:
     if not settings.FINE_NOTIFY:
         return
     days_by_obj, anchors = await db(svc.object_settings)
@@ -309,6 +318,8 @@ async def send_warnings(bot: Bot, svc: FineService, launch: date, today: date) -
             if not period:
                 continue
             ps, pe = period
+            if in_outage(ps, pe, outage):
+                continue
             # Qisqa muddatli obyektda eslatma davr boshidayoq ketib qolmasin
             if (pe - today).days > min(settings.FINE_WARN_DAYS, days - 1):
                 continue
@@ -465,8 +476,9 @@ async def tick(bot: Bot, now: Optional[datetime] = None) -> bool:
         await announce_launch(bot, svc)
 
     await ask_missing_start_dates(bot, svc)
-    await process_fines(bot, svc, launch, today)
-    await send_warnings(bot, svc, launch, today)
+    outage = await db(svc.outage, today)
+    await process_fines(bot, svc, launch, today, outage)
+    await send_warnings(bot, svc, launch, today, outage)
     await monthly_report(bot, svc, launch, today, now.hour)
     return True
 
