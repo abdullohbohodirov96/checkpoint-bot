@@ -7,6 +7,7 @@ Botning Vercel varianti: doim ishlab turadigan jarayon yo'q, har bir so'rov aloh
 Render/Docker varianti (bot/main.py) o'zgarmagan.
 """
 
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -17,7 +18,10 @@ from typing import Any, Dict, List, Optional
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramNetworkError
+from aiohttp import ClientConnectorError
 
 from bot.config import get_settings
 from bot.database.fsm_storage import SupabaseStorage
@@ -47,8 +51,30 @@ dp.include_routers(
 )
 
 
+class RetryConnect(BaseRequestMiddleware):
+    """
+    Telegram ba'zan ulanishni boshidayoq uzib qo'yadi ("Connection reset by peer"). Bu paytda so'rov
+    hali yuborilmagan bo'ladi, shuning uchun qayta urinish xavfsiz: xabar ikki marta ketmaydi.
+    """
+
+    DELAYS = (0.1, 0.3, 0.7, 1.5, 3)
+
+    async def __call__(self, make_request, bot, method):
+        for delay in self.DELAYS:
+            try:
+                return await make_request(bot, method)
+            except TelegramNetworkError as e:
+                if not isinstance(e.__context__, ClientConnectorError):
+                    raise
+                logger.warning(f"Telegram'ga ulanib bo'lmadi, qayta urinilyapti: {method.__api_method__}")
+                await asyncio.sleep(delay)
+        return await make_request(bot, method)
+
+
 def make_bot() -> Bot:
-    return Bot(token=config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    bot = Bot(token=config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    bot.session.middleware(RetryConnect())
+    return bot
 
 
 def missing_env() -> List[str]:

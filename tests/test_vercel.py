@@ -9,6 +9,7 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 from tests.test_fines import FakeSupabase  # muhit o'zgaruvchilarini ham sozlaydi
@@ -29,6 +30,7 @@ from aiogram import Bot  # noqa: E402
 from aiogram.client.default import DefaultBotProperties  # noqa: E402
 from aiogram.client.session.aiohttp import AiohttpSession  # noqa: E402
 from aiogram.client.telegram import TelegramAPIServer  # noqa: E402
+from aiohttp import ClientConnectorError, ServerDisconnectedError  # noqa: E402
 
 from api.telegram import handler  # noqa: E402
 from bot import serverless  # noqa: E402
@@ -66,11 +68,33 @@ def serve(cls):
 
 handler.log_message = lambda *a: None
 telegram, site = serve(FakeTelegram), serve(handler)
-serverless.make_bot = lambda: Bot(
-    token=serverless.config.BOT_TOKEN,
-    session=AiohttpSession(api=TelegramAPIServer.from_base(telegram)),
-    default=DefaultBotProperties(parse_mode="HTML"),
-)
+network_errors = []  # navbatdagi so'rovlarda chiqadigan tarmoq xatolari
+
+
+class FlakySession(AiohttpSession):
+    async def create_session(self):
+        if network_errors:
+            raise network_errors.pop(0)
+        return await super().create_session()
+
+    async def make_request(self, bot, method, timeout=None):
+        try:
+            return await super().make_request(bot, method, timeout)
+        except (ClientConnectorError, ServerDisconnectedError) as e:
+            raise serverless.TelegramNetworkError(method=method, message=str(e))
+
+
+def make_test_bot():
+    bot = Bot(
+        token=serverless.config.BOT_TOKEN,
+        session=FlakySession(api=TelegramAPIServer.from_base(telegram)),
+        default=DefaultBotProperties(parse_mode="HTML"),
+    )
+    bot.session.middleware(serverless.RetryConnect())
+    return bot
+
+
+serverless.make_bot = make_test_bot
 
 
 def request(method, data=None, secret=None):
@@ -146,6 +170,13 @@ def main():
     assert "Yangi joy" in update(ADMIN, text="Yangi joy")[0][1]["text"]
     assert "muvaffaqiyatli" in update(ADMIN, text="41.3, 69.2")[0][1]["text"]
     assert sb.store["objects"][-1]["name"] == "Yangi joy" and fsm_rows() == {}
+
+    # Telegram ulanishni uzsa — qayta uriniladi; so'rov ketib bo'lgan bo'lsa — yo'q (xabar ikkilanmasin)
+    reset = ClientConnectorError(SimpleNamespace(host="t", port=443, ssl=True, is_ssl=True), OSError(104, "reset"))
+    network_errors.extend([reset, reset])
+    assert [c[0] for c in update(WORKER, text="❓ Yordam")] == ["sendMessage"] and not network_errors
+    network_errors.append(ServerDisconnectedError())
+    assert update(WORKER, text="❓ Yordam") == [] and not network_errors
 
     # Ichki xatoda ham 200: Telegram bir xabarni qayta-qayta yubormaydi
     assert request("POST", b"buzuq", serverless.webhook_secret())[0] == 200
