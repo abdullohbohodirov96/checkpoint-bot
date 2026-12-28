@@ -38,7 +38,8 @@ WEBHOOK_PATH = "/api/telegram"
 CHECK_EVERY = timedelta(minutes=25)
 CHECK_KEY = "last_check"
 
-dp = Dispatcher(storage=SupabaseStorage())
+storage = SupabaseStorage()
+dp = Dispatcher(storage=storage)
 dp.include_routers(
     start.router,
     checkpoint.router,
@@ -99,8 +100,12 @@ def webhook_url() -> Optional[str]:
 
 
 async def handle_update(update: Dict[str, Any]) -> None:
+    storage.begin()
     async with make_bot() as bot:
-        await dp.feed_raw_update(bot, update)
+        try:
+            await dp.feed_raw_update(bot, update)
+        finally:
+            await storage.flush()
 
 
 async def ensure_webhook(bot: Bot) -> Dict[str, Any]:

@@ -82,6 +82,8 @@ def in_outage(ps: date, pe: date, outage: Tuple[date, date]) -> bool:
 
 
 class FineService:
+    _schema_ready = False  # bir marta tasdiqlangach qayta so'ralmaydi (har so'rov vaqt oladi)
+
     def __init__(self):
         self.sb = get_supabase()
 
@@ -89,11 +91,14 @@ class FineService:
 
     def schema_ok(self) -> bool:
         """Migratsiya ishga tushirilganmi (jadval va ustunlar bormi)."""
+        if FineService._schema_ready:
+            return True
         try:
             self.sb.table("bot_settings").select("key").limit(1).execute()
             self.sb.table("fines").select("id").limit(1).execute()
             self.sb.table("bot_users").select("user_id").limit(1).execute()
             self.sb.table("objects").select("id,start_date,fine_checked_until,fine_warned_period,start_asked_at").limit(1).execute()
+            FineService._schema_ready = True
             return True
         except Exception as e:
             print(f"❌ [FINES] Sxema tayyor emas: {e}")

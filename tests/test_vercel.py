@@ -149,7 +149,7 @@ def main():
     # Ishchi: to'liq checkpoint. Har qadam alohida so'rov, holat faqat bazada
     assert "xush kelibsiz" in update(WORKER, text="/start", entities=[{"type": "bot_command", "offset": 0, "length": 6}])[0][1]["text"]
     assert "Qaysi obyektga" in update(WORKER, text="📍 Checkpoint qilish")[0][1]["text"]
-    assert fsm_rows() == {f"fsm:state:{WORKER}:{WORKER}": "CheckpointStates:selecting_object"}
+    assert fsm_rows() == {f"fsm:{WORKER}:{WORKER}": '{"data": {}, "state": "CheckpointStates:selecting_object"}'}
     assert "Nurziyo 32" in update(WORKER, callback="select_object:1")[0][1]["text"]
     assert "Pelesos" in update(WORKER, callback="purpose:pelesos")[0][1]["text"]
     assert "rasm yuboring" in update(WORKER, location={"latitude": 41.3901, "longitude": 69.2701})[0][1]["text"]
