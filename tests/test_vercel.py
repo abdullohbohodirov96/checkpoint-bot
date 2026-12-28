@@ -6,6 +6,7 @@ Ishga tushirish: python -m tests.test_vercel
 import json
 import os
 import threading
+from datetime import datetime, timezone
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -170,6 +171,17 @@ def main():
     assert "Yangi joy" in update(ADMIN, text="Yangi joy")[0][1]["text"]
     assert "muvaffaqiyatli" in update(ADMIN, text="41.3, 69.2")[0][1]["text"]
     assert sb.store["objects"][-1]["name"] == "Yangi joy" and fsm_rows() == {}
+
+    # Obyektlar ro'yxati: har birining o'z ma'lumoti; ro'yxat uzun bo'lsa bir necha xabarga bo'linadi
+    sb.store["checkpoints"][0]["created_at"] = datetime.now(timezone.utc).isoformat()
+    [listing] = update(ADMIN, text="🏗 Obyektlar ro'yxati")
+    first, second = listing[1]["text"].split("2. <b>")
+    assert "Nurziyo 32" in first and "jami: 1 ta" in first and "Pelesos" in first
+    assert "Yangi joy" in second and "checkpoint: Yo'q" in second and "jami: 0 ta" in second and "Jami: 2 ta" in second
+    for n in range(40):
+        sb.table("objects").insert({"name": f"Obyekt {n}", "latitude": 1.0, "longitude": 2.0}).execute()
+    parts = [c[1]["text"] for c in update(ADMIN, text="🏗 Obyektlar ro'yxati")]
+    assert len(parts) > 1 and all(len(p) < 4096 for p in parts) and "Jami: 42 ta" in parts[-1], [len(p) for p in parts]
 
     # Telegram ulanishni uzsa — qayta uriniladi; so'rov ketib bo'lgan bo'lsa — yo'q (xabar ikkilanmasin)
     reset = ClientConnectorError(SimpleNamespace(host="t", port=443, ssl=True, is_ssl=True), OSError(104, "reset"))

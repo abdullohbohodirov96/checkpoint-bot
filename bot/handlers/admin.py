@@ -2,6 +2,7 @@
 Admin handlerlari.
 """
 
+import asyncio
 from datetime import datetime, timezone, timedelta
 
 from aiogram import Router, F, Bot
@@ -12,6 +13,7 @@ from aiogram.fsm.context import FSMContext
 from bot.config import get_settings
 from bot.states.states import AdminAddObjectStates
 from bot.services.checkpoint_service import CheckpointService
+from bot.services.fine_scheduler import send_long
 from bot.keyboards.admin_kb import (
     admin_menu_kb,
     admin_objects_delete_kb,
@@ -70,10 +72,16 @@ async def list_objects(message: Message, state: FSMContext):
         await message.answer("📋 Hech qanday obyekt yo'q.")
         return
 
+    # Baza uzoqda: har obyekt bo'yicha so'rovlar ketma-ket emas, birga yuboriladi
+    names = [obj['name'] for obj in objects]
+    latest = [asyncio.to_thread(checkpoint_service.get_history_by_object, name, 1) for name in names]
+    totals = [asyncio.to_thread(checkpoint_service.get_checkpoints_count_by_object, name) for name in names]
+    results = await asyncio.gather(*latest, *totals)
+
     text = "🏗 <b>Obyektlar ro'yxati</b>\n\n"
     for i, obj in enumerate(objects, 1):
-        last_checkpoints = checkpoint_service.get_history_by_object(obj['name'], limit=1)
-        total_count = checkpoint_service.get_checkpoints_count_by_object(obj['name'])
+        last_checkpoints = results[i - 1]
+        total_count = results[len(objects) + i - 1]
         checkpoint_info = ""
         
         if last_checkpoints:
@@ -102,7 +110,8 @@ async def list_objects(message: Message, state: FSMContext):
         )
     text += f"Jami: {len(objects)} ta"
 
-    await message.answer(text, parse_mode="HTML")
+    # Obyekt ko'payganda matn Telegram chegarasidan (4096 belgi) oshsa, bo'lib yuboriladi
+    await send_long(message.bot, message.chat.id, text)
 
 
 # ──────────────────────────────────────────
